@@ -12,23 +12,23 @@ from config import Config
 from utils import configure_matplotlib, extract_critical_point
 from coolprop_interface import CoolPropAbstractState
 from labelling import draw_isolines_labeled
-from isolines import (isobar_lines_ts, isenthalp_lines_ts, isotherm_lines_ph, 
+from isolines import (isobar_lines_ts, isenthalp_lines_ts, isotherm_lines_ph,
         isentrop_lines_ph, construct_quality_isolines,
-        construct_saturation_dome, construct_critical_isoline)
+        construct_saturation_dome, construct_critical_isoline, construct_spinodals)
 
 
 
 
 
 # Create temporary dir for caching of thermoplot
-_THERMOPLOT_CACHE_DIR = Path(tempfile.gettempdir()) / "pyshockflow_thermoplot_cache"
+_THERMOPLOT_CACHE_DIR = Path(tempfile.gettempdir()) / "thermoplot_cache"
 
 def _format_pressure_tick(x, _):
     return f"${x/1000:.0f}$"
 
 def _thermoplot_cache_path(thermoplot_config_file_path: str, thermoplot_overwrite_settings: dict[str, object] | None) -> Path:
     """
-    Creates a unique cache path for a given combination of thermoplot config file and thermoplot settings to overwrite. 
+    Creates a unique cache path for a given combination of thermoplot config file, thermoplot settings to overwrite and thermoplot source code.
     """
     if thermoplot_overwrite_settings is None:
         overwrite_settings_key = None
@@ -39,6 +39,9 @@ def _thermoplot_cache_path(thermoplot_config_file_path: str, thermoplot_overwrit
         thermoplot_config_file_path,
         Path(thermoplot_config_file_path).read_bytes(), # include file contents in cache key so any config change invalidates the cache
         overwrite_settings_key,
+        # include the thermoplot source code in cache key so any code change invalidates the cache as well. Without it, a figure cached before
+        # a code change would keep being returned, since the config file and the overwritten settings are unchanged.
+        [source_file.read_bytes() for source_file in sorted(Path(__file__).parent.glob("*.py"))],
     )
     # create cache key by hashing the cache input. Use pickle to serialize the cache input, and then hash the serialized input using sha256 to create a unique 
     # cache key. This ensures that different inputs will result in different cache keys, and that the same input will always result in the same cache key.
@@ -116,6 +119,8 @@ def thermoplot(thermoplot_config_file_path: str, thermoplot_overwrite_settings: 
     quality_isoline_color    = '#1a3a6b'   # dark blue
     isoline_2_color          = '#6ab0de'   # light blue  (isobars on TS, isentropes on PH)
     isoline_3_color          = '#e07b20'   # orange      (isenthalps on TS, isotherms on PH)
+    superheated_liquid_color    = '#b3dcf2'   # light blue  (metastable zone between Q = 0 and the liquid spinodal)
+    supersaturated_vapour_color = '#f5b7b7'   # light red   (metastable zone between Q = 1 and the vapour spinodal)
 
     # Set plot limits according to user specification.
     iv_lo = config.thermoplot_settings[f"{config.diagram_type[-1]}_range"][0]
@@ -140,6 +145,15 @@ def thermoplot(thermoplot_config_file_path: str, thermoplot_overwrite_settings: 
     # construct and draw critical isoline as dashed black line
     critical_isoline_coords = construct_critical_isoline(config, AS, n_pts=400)
     ax.plot(critical_isoline_coords[:, 0], critical_isoline_coords[:, 1], color='black', lw=1.0, ls=':', zorder=2)
+
+    # construct spinodals and metastable zones if user specified to do so. The zones are filled below all lines, and the spinodals are drawn
+    # as dashed black lines, to distinguish them from the dotted critical isoline. The labels allow the user to add a legend with ax.legend().
+    if config.thermoplot_settings["show_spinodal"]:
+        spinodal_liquid_coords, spinodal_vapour_coords, superheated_liquid_zone, supersaturated_vapour_zone = construct_spinodals(config, AS)
+        ax.fill(superheated_liquid_zone[:, 0], superheated_liquid_zone[:, 1], color=superheated_liquid_color, lw=0, zorder=1, label="Superheated liquid")
+        ax.fill(supersaturated_vapour_zone[:, 0], supersaturated_vapour_zone[:, 1], color=supersaturated_vapour_color, lw=0, zorder=1, label="Supersaturated vapour")
+        ax.plot(spinodal_liquid_coords[:, 0], spinodal_liquid_coords[:, 1], color='black', lw=1.0, ls='--', zorder=3, label="Spinodal")
+        ax.plot(spinodal_vapour_coords[:, 0], spinodal_vapour_coords[:, 1], color='black', lw=1.0, ls='--', zorder=3)
 
     # Construct and plot isolines if user specified to do so.
     if config.thermoplot_settings["show_isolines"]:

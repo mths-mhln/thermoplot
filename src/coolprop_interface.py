@@ -20,6 +20,10 @@ class CoolPropAbstractState():
         avoids the cost of repeatedly calling AS.update() for every property you want at the same state point. The
         return value is then a tuple of floats/arrays (one per requested property, in the order given), matching the
         order of `prop`.
+
+        A phase can be imposed with the familiar PropsSI syntax, by appending it to an input key, e.g. "T|liquid" or
+        "T|gas". The equation of state is then evaluated directly at the inputs, without a phase-equilibrium flash,
+        which is necessary for metastable states inside the saturation dome.
     """
     # Lookup Tables. Replace old computational routines by a simple lookup, 
     # which allowed for less computations. 
@@ -356,20 +360,41 @@ class CoolPropAbstractState():
             requested property is read off that single update, instead of updating once per property.
         x_str: str
             String corresponding to one of the input variables, e.g. "T" for temperature or "P" for pressure.
+            A phase may be imposed by appending it to the key, e.g. "T|liquid" or "T|gas" (CoolProp phase names).
         x: float | np.ndarray
             Value of the first input variable, e.g. temperature or pressure. Can be a float for single point evaluation, or a numpy array for vectorized evaluation.
         y_str: str
             String corresponding to the other input variable, e.g. "T" for temperature or "P" for pressure.
         y: float | np.ndarray
             Value of the second input variable e.g. temperature or pressure. Can be a float for single point evaluation, or a numpy array for vectorized evaluation.
-        
+
         Result
         ------
         output: float | np.ndarray | tuple[float | np.ndarray, ...]
-            Value of the desired output variable, e.g. temperature or pressure. Will be a float for single point evaluation, or a numpy array for vectorized evaluation. 
+            Value of the desired output variable, e.g. temperature or pressure. Will be a float for single point evaluation, or a numpy array for vectorized evaluation.
             For points that are not valid for the AbstractState (e.g. points outside the phase envelope), nan will be returned.
             If `prop` was a tuple, a tuple of such values is returned instead, one per requested property, in the
             same order as `prop`.
+        """
+        # Phase imposition with the PropsSI syntax "T|liquid": strip the phase from the input key, and impose it on the AbstractState for the
+        # duration of this call only. CoolProp then evaluates the equation of state directly at the inputs instead of performing a phase-equilibrium
+        # flash, which would otherwise return the two-phase mixture for states inside the saturation dome.
+        phase = None
+        if x_str is not None and "|" in x_str:
+            x_str, phase = x_str.split("|")
+        if y_str is not None and "|" in y_str:
+            y_str, phase = y_str.split("|")
+        if phase is None:
+            return self._PropsSI(prop, x_str, x, y_str, y, verbose)
+        self._abstract_state.specify_phase(CP.get_phase_index(f"phase_{phase}"))
+        try:
+            return self._PropsSI(prop, x_str, x, y_str, y, verbose)
+        finally:
+            self._abstract_state.unspecify_phase()
+
+    def _PropsSI(self, prop: str | tuple[str], x_str: str = None, x: float | np.ndarray = None, y_str: str = None, y: float | np.ndarray = None, verbose: bool = False) -> float | np.ndarray:
+        """
+        PropsSI without phase imposition. See PropsSI for the arguments and the result.
         """
         # get previously instantiated abstractstate object
         AS = self._abstract_state
