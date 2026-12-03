@@ -59,3 +59,7 @@ The config file is an `.ini` file with a single section `[THERMOPLOT SETTINGS]`,
 | `n_isobars`, `n_isenthalps` | integer, default `12` and `18` | number of isobars and isenthalps, optional and for `TS` only |
 | `n_isotherms`, `n_isentropes` | integer, default `18` and `12` | number of isotherms and isentropes, optional and for `PH` only |
 | `latex_formatting` | `True` or `False` | apply LaTeX formatting to the figure, which makes plot interaction slower |
+
+## Future improvements
+
+`future_improvements/isoline_label_placement/` contains an improved placement of the isoline labels, with more robust isolines and round iso-values. It is not yet part of the package; see the README in that folder.

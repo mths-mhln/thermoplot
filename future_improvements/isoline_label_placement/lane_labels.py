@@ -1,26 +1,22 @@
 """
-Isoline construction and label placement: side-by-side alternatives
-===================================================================
+Isoline construction and lane label placement (future work, see README.md in this folder)
+=========================================================================================
 
-Stand-alone comparison script. It imports thermoplot's modules but does NOT change them.
+Stand-alone reference implementation. It imports thermoplot's modules from src/ but does NOT change them.
 Run from the repository root:
 
-    python sandbox/isoline_label_alternatives.py                 # all four example configs
-    python sandbox/isoline_label_alternatives.py examples/config/CO2_TS.ini
-    python sandbox/isoline_label_alternatives.py --debug         # draw rails/lanes and line ends
-    python sandbox/isoline_label_alternatives.py --show          # also open the figures
-    python sandbox/isoline_label_alternatives.py --old-values    # keep the current (non-round) iso-values
+    python future_improvements/isoline_label_placement/lane_labels.py               # all four example configs
+    python future_improvements/isoline_label_placement/lane_labels.py examples/config/CO2_TS.ini
+    python future_improvements/isoline_label_placement/lane_labels.py --debug       # draw the lanes used for label placement
+    python future_improvements/isoline_label_placement/lane_labels.py --show        # also open the figures
+    python future_improvements/isoline_label_placement/lane_labels.py --old-values  # keep the current (non-round) iso-values
 
-Per config, one PNG per variant is written to sandbox/output/:
+The number of isolines per family comes from the config (n_quality_isolines, n_isobars, ...; defaults in config.py).
+With round iso-values the count is the one closest to that number; with --old-values it is exactly that number.
 
-    A_current        thermoplot() exactly as it is now
-    B_robust_frac    robust isolines (see "ISOLINE TRACING"), label at a fraction of the VISIBLE ARC LENGTH
-    C_rails          robust isolines, labels on an automatically chosen straight rail (horizontal or vertical)
-                     per family, with a perpendicular fallback rail for lines that miss the first one
-    D_lanes          robust isolines, labels on a rectangle inset from the frame ("lane"), one lane depth per
-                     family; each line is labelled where it crosses the lane, on the side the family mostly exits
-    E_outside        robust isolines, labels outside the axes at the point where a line leaves through the
-                     top or right spine (like tick labels); lines that do not reach those spines fall back to D
+Per config, one PNG is written to output/<config>.png in this folder: robust isolines (see "ISOLINE TRACING"),
+labels on a rectangle inset from the frame ("lane"), one lane depth per family; each line is labelled where it
+crosses the lane, on the side the family mostly exits.
 
 All geometry is done in normalised axes coordinates (u, v) in [0, 1]^2, with log10 for a log y-axis, so the
 same code works for T-s and p-h diagrams.
@@ -39,7 +35,7 @@ import numpy as np
 import matplotlib
 from matplotlib import ticker
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]       # repository root
 sys.path.insert(0, str(ROOT / "src"))
 
 from config import Config                                                   # noqa: E402
@@ -47,12 +43,10 @@ from coolprop_interface import CoolPropAbstractState                        # no
 from isolines import construct_saturation_dome, construct_critical_isoline  # noqa: E402
 from utils import extract_critical_point                                    # noqa: E402
 
-OUT_DIR = ROOT / "sandbox" / "output"
+OUT_DIR = Path(__file__).resolve().parent / "output"
 EXAMPLE_CONFIGS = ["CO2_TS", "CO2_PH", "R1234ze(E)_TS", "R1234ze(E)_PH"]
 
-# one axes rectangle for every variant so the images are directly comparable (room on top/right for variant E)
-AX_RECT = [0.08, 0.07, 0.80, 0.78]
-FIGSIZE = (10, 7)
+FIGSIZE = (10, 7)     # as in thermoplot
 DPI = 110
 FONT = 9
 
@@ -108,8 +102,8 @@ class Box:
 ###########################################
 # The routine has four ingredients, each fixing one cause of lines stopping short:
 #   1. Sweep range from the plot box: the sweep variable w (monotone along the isoline) is swept over the range that
-#      w takes on the WHOLE box (sampled on a grid) plus a margin. Exception, by choice: isenthalps (T-s) keep their
-#      upper end at 3*p_crit, as in thermoplot, so they deliberately stop there.
+#      w takes on the WHOLE box (sampled on a grid) plus a margin. Exception, by choice: isenthalps (T-s) have their
+#      upper end on the highest isobar drawn (3*p_crit in thermoplot), so they deliberately stop there.
 #   2. Adaptive refinement: wherever two consecutive points are further apart than `tol` (in axes units) and near the
 #      box, a midpoint in w is inserted. This makes the choice of sweep variable uncritical (a near-vertical isobar
 #      swept in T or a near-horizontal one both end up evenly resolved on screen).
@@ -216,21 +210,53 @@ def on_frame(p, eps=1e-6):
 ###########################################
 # Iso-value selection
 ###########################################
+# The number of isolines per family is taken from the config (n_quality_isolines, n_isobars, ...; defaults in
+# config.py). Round values cannot always give exactly n lines over a given range, so of all round spacings the one
+# whose number of lines is closest to n is taken; on a tie, the roundest spacing (earliest in the candidate list).
+# Use --old-values for exactly n lines.
+
+def _closest(candidates, n):
+    """candidates: list of value arrays, roundest first. Returns the one whose length is closest to n."""
+    return min(enumerate(candidates), key=lambda ic: (abs(len(ic[1]) - n), ic[0]))[1]
+
+
+# step mantissas for linear families, roundest first; sorted, neighbouring steps differ by at most a factor 4/3, so
+# the number of lines can always be brought to within about 15 % of n
+LIN_MANTISSAS = (1, 2, 5, 2.5, 4, 3, 1.5, 6, 8, 1.2)
+# values per decade for logarithmic families, sparsest first
+LOG_MANTISSAS = ([1], [1, 2, 5], [1, 2, 3, 5], [1, 1.5, 2, 3, 5], [1, 1.5, 2, 3, 5, 7], [1, 1.5, 2, 3, 4, 5, 7],
+                 [1, 1.5, 2, 2.5, 3, 4, 5, 7], [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8], [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8],
+                 [1, 1.2, 1.4, 1.6, 1.8, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8],
+                 [1, 1.2, 1.4, 1.6, 1.8, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9])
+
+
 def nice_linear(lo, hi, n):
-    vals = ticker.MaxNLocator(nbins=n, steps=[1, 2, 2.5, 5, 10]).tick_values(lo, hi)
-    return vals[(vals > lo) & (vals < hi)]
+    """Multiples of a round step (mantissa from LIN_MANTISSAS) strictly inside (lo, hi), about n of them."""
+    k0 = int(np.floor(np.log10((hi - lo) / max(n, 1))))
+    cands = []
+    for m in LIN_MANTISSAS:
+        for k in range(k0 - 1, k0 + 2):
+            step = m * 10.0 ** k
+            vals = np.arange(np.floor(lo / step), np.ceil(hi / step) + 1) * step
+            vals = np.round(vals, max(0, 2 - k))                     # remove float noise (0.30000000000000004)
+            cands.append(vals[(vals > lo) & (vals < hi)])
+    return _closest(cands, n)
 
 
 def nice_log(lo, hi, n):
-    best = None
-    for mant in ([1], [1, 2, 5], [1, 1.5, 2, 3, 5, 7], [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8]):
-        vals = np.array([m * 10.0 ** k for k in range(int(np.floor(np.log10(lo))) - 1, int(np.ceil(np.log10(hi))) + 1)
-                         for m in mant])
-        vals = np.unique(vals[(vals > lo) & (vals < hi)])
-        best = vals
-        if len(vals) >= 0.7 * n:
-            break
-    return best
+    """Round values (fixed mantissas per decade, from LOG_MANTISSAS) strictly inside (lo, hi), about n of them."""
+    decades = range(int(np.floor(np.log10(lo))) - 1, int(np.ceil(np.log10(hi))) + 1)
+    cands = []
+    for mant in LOG_MANTISSAS:
+        vals = np.unique([m * 10.0 ** k for k in decades for m in mant])
+        cands.append(vals[(vals > lo) & (vals < hi)])
+    return _closest(cands, n)
+
+
+def nice_quality(n):
+    """Qualities 0, 1/k, ..., 1 with a round step 1/k, n of them as closely as possible (n counts 0 and 1, as in
+    np.linspace(0, 1, n) in thermoplot)."""
+    return _closest([np.round(np.linspace(0, 1, k + 1), 2) for k in (2, 4, 5, 10, 20)], n)
 
 
 def range_over_box(AS, prop, box, xname, yname):
@@ -252,7 +278,6 @@ class Family:
     color: str
     fmt_short: Callable
     fmt_named: Callable
-    frac: float                                        # used by variant B (same values as thermoplot.py)
     lines: list = field(default_factory=list)          # list of dict(value=..., pieces=[uv arrays])
 
 
@@ -274,8 +299,8 @@ def build_robust_families(cfg, AS, box, nice_values=True):
         T_a = max(T_trip * 1.0001, T_lo - m * (T_hi - T_lo)); T_b = T_hi + m * (T_hi - T_lo)
 
         # quality
-        q_vals = np.round(np.arange(0, 1.0001, 0.1), 2) if nice_values else np.linspace(0, 1, 10)
-        fam = Family("quality", QUALITY_COLOR, lambda v: f"{v:.2f}", lambda v: f"x = {v:.2f}", 0.15)
+        q_vals = nice_quality(st["n_quality_isolines"]) if nice_values else np.linspace(0, 1, st["n_quality_isolines"])
+        fam = Family("quality", QUALITY_COLOR, lambda v: f"{v:.2f}", lambda v: f"x = {v:.2f}")
         s_c = extract_critical_point(cfg, AS)[0, 0]
         for q in q_vals:
             X, Y = trace(lambda T: (AS.PropsSI("S", "T", T, "Q", np.full_like(T, q)), T),
@@ -287,14 +312,15 @@ def build_robust_families(cfg, AS, box, nice_values=True):
         # isobars: liquid branch + two-phase bridge + vapour branch, each traced adaptively
         p_min, p_max = range_over_box(AS, "P", box, "S", "T")
         if nice_values:
-            p_vals = nice_log(p_min, min(p_max, 3 * p_crit), 10)
+            p_vals = nice_log(p_min, min(p_max, 3 * p_crit), st["n_isobars"])
         else:
-            p_vals = np.geomspace(max(AS.PropsSI("P", "T", T_trip * 1.001, "Q", 0) * 1.1, 1e3), 3 * p_crit, 12)
-        fam = Family("isobar", ISO2_COLOR, lambda v: f"{v/1e3:g}", lambda v: f"p = {v/1e3:g} kPa", 0.83)
+            p_vals = np.geomspace(max(AS.PropsSI("P", "T", T_trip * 1.001, "Q", 0) * 1.1, 1e3), 3 * p_crit, st["n_isobars"])
+        fam = Family("isobar", ISO2_COLOR, lambda v: f"{v/1e3:g}", lambda v: f"p = {v/1e3:g} kPa")
         for p in p_vals:
             f = lambda T, p=p: (AS.PropsSI("S", "P", np.full_like(T, p), "T", T), T)
-            if p < p_crit:
-                T_sat = AS.PropsSI("T", "P", p, "Q", 0)
+            # no saturation crossing above p_crit, and none below the triple-point pressure (vapour only): one branch
+            T_sat = AS.PropsSI("T", "P", p, "Q", 0) if p < p_crit else np.nan
+            if np.isfinite(T_sat):
                 s_l, s_v = AS.PropsSI("S", "P", p, "Q", 0), AS.PropsSI("S", "P", p, "Q", 1)
                 X1, Y1 = trace(f, T_a, T_sat * (1 - 1e-7), box)
                 X2, Y2 = trace(f, T_sat * (1 + 1e-7), T_b, box)
@@ -304,19 +330,21 @@ def build_robust_families(cfg, AS, box, nice_values=True):
             fam.lines.append(dict(value=p, pieces=_pieces(box, X, Y)))
         fams.append(fam)
 
-        # isenthalps: swept in log(p). Upper end deliberately kept at 3*p_crit, as in thermoplot (a design choice: the
-        # isenthalps end there, inside the frame). The lower end follows the sweep-range rule, so they reach the frame
-        # on the low-pressure side. Iso-values are taken from the part of the box below 3*p_crit only, so no isenthalp
-        # is drawn that would only appear as a sliver next to the cap.
-        p_cap = 3 * p_crit
+        # isenthalps: swept in log(p). Upper end deliberately capped at the HIGHEST ISOBAR DRAWN (a design choice: the
+        # isenthalps end exactly on that isobar, inside the frame; as in thermoplot, where the highest isobar is
+        # 3*p_crit). The lower end follows the sweep-range rule, so they reach the frame on the low-pressure side.
+        # Iso-values are taken from the part of the box below the cap only, so no isenthalp is drawn that would only
+        # appear as a sliver next to the cap.
+        p_cap = float(np.max(p_vals))
         Xg, Yg = box.grid(25)
         Pg = AS.PropsSI("P", "T", Yg, "S", Xg)
         Hg = AS.PropsSI("H", "T", Yg, "S", Xg)
         Hg = Hg[np.isfinite(Hg) & np.isfinite(Pg) & (Pg <= p_cap)]
         h_min, h_max = Hg.min(), Hg.max()
-        h_vals = nice_linear(h_min, h_max, 14) if nice_values else np.linspace(h_min * 0.95, h_max * 1.05, 18)
+        n_h = st["n_isenthalps"]
+        h_vals = nice_linear(h_min, h_max, n_h) if nice_values else np.linspace(h_min * 0.95, h_max * 1.05, n_h)
         pw_lo, pw_hi = min(1e3, p_min / 3), p_cap
-        fam = Family("isenthalp", ISO3_COLOR, lambda v: f"{v/1e3:g}", lambda v: f"h = {v/1e3:g} kJ/kg", 0.1)
+        fam = Family("isenthalp", ISO3_COLOR, lambda v: f"{v/1e3:g}", lambda v: f"h = {v/1e3:g} kJ/kg")
         for h in h_vals:
             def f(P, h=h):
                 H = np.full_like(P, h)
@@ -333,8 +361,8 @@ def build_robust_families(cfg, AS, box, nice_values=True):
         pw_lo, pw_hi = p_lo / 10 ** (m * np.log10(p_hi / p_lo)), p_hi * 10 ** (m * np.log10(p_hi / p_lo))
 
         # quality
-        q_vals = np.round(np.arange(0, 1.0001, 0.1), 2) if nice_values else np.linspace(0, 1, 10)
-        fam = Family("quality", QUALITY_COLOR, lambda v: f"{v:.2f}", lambda v: f"x = {v:.2f}", 0.15)
+        q_vals = nice_quality(st["n_quality_isolines"]) if nice_values else np.linspace(0, 1, st["n_quality_isolines"])
+        fam = Family("quality", QUALITY_COLOR, lambda v: f"{v:.2f}", lambda v: f"x = {v:.2f}")
         h_c = extract_critical_point(cfg, AS)[0, 0]
         p_trip = AS.PropsSI("P", "T", T_trip * 1.0001, "Q", 0)
         for q in q_vals:
@@ -346,9 +374,9 @@ def build_robust_families(cfg, AS, box, nice_values=True):
 
         # isentropes (iso2 colour in thermoplot.py)
         s_min, s_max = range_over_box(AS, "S", box, "H", "P")
-        s_vals = nice_linear(s_min, s_max, 10) if nice_values else np.linspace(s_min, s_max, 12)
+        s_vals = nice_linear(s_min, s_max, st["n_isentropes"]) if nice_values else np.linspace(s_min, s_max, st["n_isentropes"])
         dec = next((d for d in range(5) if np.allclose(np.round(s_vals / 1e3, d), s_vals / 1e3, atol=1e-9)), 2)
-        fam = Family("isentrope", ISO2_COLOR, lambda v: f"{v/1e3:.{dec}f}", lambda v: f"s = {v/1e3:.{dec}f} kJ/kg/K", 0.83)
+        fam = Family("isentrope", ISO2_COLOR, lambda v: f"{v/1e3:.{dec}f}", lambda v: f"s = {v/1e3:.{dec}f} kJ/kg/K")
         for s in s_vals:
             X, Y = trace(lambda P, s=s: (AS.PropsSI("H", "P", P, "S", np.full_like(P, s)), P),
                          pw_lo, pw_hi, box, wlog=True)
@@ -357,12 +385,13 @@ def build_robust_families(cfg, AS, box, nice_values=True):
 
         # isotherms: vapour branch + two-phase bridge + liquid branch
         T_min, T_max = range_over_box(AS, "T", box, "H", "P")
-        T_vals = nice_linear(T_min, T_max, 14) if nice_values else np.linspace(T_trip * 1.05, T_crit * 1.5, 18)
-        fam = Family("isotherm", ISO3_COLOR, lambda v: f"{v:.0f}", lambda v: f"T = {v:.0f} K", 0.90)
+        n_T = st["n_isotherms"]
+        T_vals = nice_linear(T_min, T_max, n_T) if nice_values else np.linspace(T_trip * 1.05, T_crit * 1.5, n_T)
+        fam = Family("isotherm", ISO3_COLOR, lambda v: f"{v:g}", lambda v: f"T = {v:g} K")
         for T in T_vals:
             f = lambda P, T=T: (AS.PropsSI("H", "P", P, "T", np.full_like(P, T)), P)
-            if T < T_crit:
-                p_sat = AS.PropsSI("P", "T", T, "Q", 0)
+            p_sat = AS.PropsSI("P", "T", T, "Q", 0) if T < T_crit else np.nan
+            if np.isfinite(p_sat):
                 h_l, h_v = AS.PropsSI("H", "T", T, "Q", 0), AS.PropsSI("H", "T", T, "Q", 1)
                 X1, Y1 = trace(f, pw_lo, p_sat * (1 - 1e-7), box, wlog=True)
                 X2, Y2 = trace(f, p_sat * (1 + 1e-7), pw_hi, box, wlog=True)
@@ -379,7 +408,7 @@ def build_robust_families(cfg, AS, box, nice_values=True):
 
 def report_terminations(fams, label):
     """Print every piece end that lies inside the box (i.e. not on the frame), except the intended ones: quality lines
-    ending in the critical point and isenthalps ending at 3*p_crit."""
+    ending in the critical point and isenthalps ending on the highest isobar."""
     print(f"  [{label}] unintended piece ends inside the frame:")
     any_ = False
     for fam in fams:
@@ -403,10 +432,11 @@ def report_terminations(fams, label):
 # Figure scaffolding
 ###########################################
 def new_axes(cfg, AS, box):
+    """Figure as in thermoplot: same size, axes filling it through tight_layout. The layout is fixed here, BEFORE the
+    labels are placed, since their angles and lane insets are computed in pixels of the final axes."""
     import matplotlib.pyplot as plt
     st = cfg.thermoplot_settings
-    fig = plt.figure(figsize=FIGSIZE, dpi=DPI)
-    ax = fig.add_axes(AX_RECT)
+    fig, ax = plt.subplots(figsize=FIGSIZE, dpi=DPI)
     if box.ylog:
         ax.set_yscale('log')
     ax.set_xlim(box.x0, box.x1); ax.set_ylim(box.y0, box.y1)
@@ -421,6 +451,7 @@ def new_axes(cfg, AS, box):
     else:
         ax.set_xlabel(r"$h$ [kJ/kg]"); ax.set_ylabel(r"$p$ [Pa]")
         ax.xaxis.set_major_formatter(ticker.FuncFormatter(lambda x, _: f"{x/1e3:.0f}"))
+    fig.tight_layout()
     return fig, ax
 
 
@@ -444,27 +475,11 @@ def rotation_deg(ax, du, dv):
     return ((ang + 90) % 180) - 90
 
 
-def put_label(ax, u, v, du, dv, text, color, rotate=True):
-    rot = rotation_deg(ax, du, dv) if rotate else 0.0
-    return ax.text(u, v, text, transform=ax.transAxes, color=color, fontsize=FONT,
-                   rotation=rot, rotation_mode='anchor', ha='center', va='center',
-                   bbox=dict(facecolor='white', edgecolor='none', alpha=0.8, pad=0.2), zorder=6, clip_on=False)
-
-
-def point_at_arc(piece, frac):
-    s = arclen(piece)
-    t = frac * s[-1]
-    k = int(np.clip(np.searchsorted(s, t) - 1, 0, len(piece) - 2))
-    a = (t - s[k]) / max(s[k + 1] - s[k], 1e-15)
-    p = piece[k] + a * (piece[k + 1] - piece[k])
-    return p, piece[k + 1] - piece[k]
-
-
 def label_text(fam, i):
     return fam.fmt_named(fam.lines[i]["value"]) if i == len(fam.lines) // 2 else fam.fmt_short(fam.lines[i]["value"])
 
 
-def thin_overlaps(fig, ax, placed, inside=True):
+def thin_overlaps(fig, ax, placed):
     """Greedy collision removal. `placed` = list of (priority, Text). Lower priority value wins."""
     fig.canvas.draw()
     r = fig.canvas.get_renderer()
@@ -473,7 +488,7 @@ def thin_overlaps(fig, ax, placed, inside=True):
     for _, t in sorted(placed, key=lambda pt: pt[0]):
         patch = t.get_bbox_patch()
         bb = patch.get_window_extent(r) if patch is not None else t.get_window_extent(r)
-        out = inside and not (axbb.x0 - 1 <= bb.x0 and bb.x1 <= axbb.x1 + 1 and axbb.y0 - 1 <= bb.y0 and bb.y1 <= axbb.y1 + 1)
+        out = not (axbb.x0 - 1 <= bb.x0 and bb.x1 <= axbb.x1 + 1 and axbb.y0 - 1 <= bb.y0 and bb.y1 <= axbb.y1 + 1)
         if out or any(bb.overlaps(k) for k in kept):
             t.remove(); removed += 1
             continue
@@ -485,19 +500,8 @@ def thin_overlaps(fig, ax, placed, inside=True):
 
 
 ###########################################
-# Label strategies
+# Label placement: lanes (option D)
 ###########################################
-def strategy_B_frac(fig, ax, fams, debug=False):
-    """Fraction of the visible arc length of the longest piece (the current idea, but in arc length, not index)."""
-    placed = []
-    for fi, fam in enumerate(fams):
-        for i, ln in enumerate(fam.lines):
-            pc = max(ln["pieces"], key=lambda p: arclen(p)[-1])
-            p, d = point_at_arc(pc, fam.frac)
-            placed.append(((0 if i == len(fam.lines) // 2 else 1, fi, i), put_label(ax, *p, *d, label_text(fam, i), fam.color)))
-    return thin_overlaps(fig, ax, placed)
-
-
 def _rail_hits(piece, orient, c, ax, min_angle=25.0):
     """Crossings of a piece with the rail v=c (orient 'h') or u=c (orient 'v'). Returns list of (point, tangent)."""
     a = piece[:, 1] if orient == 'h' else piece[:, 0]
@@ -515,75 +519,6 @@ def _rail_hits(piece, orient, c, ax, min_angle=25.0):
             continue
         hits.append((p, d))
     return hits
-
-
-def _best_hit(piece, hits):
-    """Of several crossings of one piece, take the one closest to the middle of the piece's arc length."""
-    if len(hits) == 1:
-        return hits[0]
-    s = arclen(piece)
-    mid = piece[int(np.searchsorted(s, s[-1] / 2).clip(0, len(piece) - 1))]
-    return min(hits, key=lambda h: np.hypot(*(h[0] - mid)))
-
-
-def strategy_C_rails(fig, ax, fams, debug=False, min_len=0.12, label_px=30):
-    """Per family: choose the straight rail (horizontal or vertical) that crosses most visible pieces with the fewest
-    crowded neighbours, away from rails used by other families. A perpendicular second rail catches the pieces the
-    first one misses. Remaining long pieces get a label at their arc-length middle (marked as fallback)."""
-    w, h = ax_px(ax)
-    cands = [(o, c) for o in 'hv' for c in np.linspace(0.06, 0.94, 45)]
-    used = []
-    placed = []
-    for fi, fam in enumerate(fams):
-        todo = [(i, pc) for i, ln in enumerate(fam.lines) for pc in ln["pieces"] if arclen(pc)[-1] > min_len]
-
-        def score(rail, pool):
-            o, c = rail
-            pos = []
-            for i, pc in pool:
-                hits = _rail_hits(pc, o, c, ax)
-                if hits:
-                    p, _ = _best_hit(pc, hits)
-                    pos.append(p[0] * w if o == 'h' else p[1] * h)
-            pos = np.sort(pos)
-            crowded = int(np.sum(np.diff(pos) < label_px)) if len(pos) > 1 else 0
-            conflict = sum(1 for (o2, c2) in used if o2 == o and abs(c2 - c) < 0.07)
-            centrality = 1 - abs(2 * c - 1)          # 0 at the frame, 1 in the middle: keep the middle free
-            return len(pos) * (1 - 0.3 * centrality) - 0.6 * crowded - 5 * conflict, len(pos)
-
-        rails = []
-        pool = list(todo)
-        for orient_allowed in ('hv', None):
-            allowed = [r for r in cands if (orient_allowed and r[0] in orient_allowed) or
-                       (not orient_allowed and rails and r[0] != rails[0][0])]
-            if not pool or not allowed:
-                break
-            best = max(allowed, key=lambda r: score(r, pool)[0])
-            if score(best, pool)[1] == 0:
-                break
-            rails.append(best)
-            used.append(best)
-            remaining = []
-            for i, pc in pool:
-                hits = _rail_hits(pc, best[0], best[1], ax)
-                if hits:
-                    p, d = _best_hit(pc, hits)
-                    placed.append(((0 if i == len(fam.lines) // 2 else 1 + len(rails), fi, i),
-                                   put_label(ax, *p, *d, label_text(fam, i), fam.color)))
-                else:
-                    remaining.append((i, pc))
-            pool = remaining
-        for i, pc in pool:  # fallback
-            if arclen(pc)[-1] > 2 * min_len:
-                p, d = point_at_arc(pc, 0.5)
-                placed.append(((5, fi, i), put_label(ax, *p, *d, label_text(fam, i), fam.color)))
-        if debug:
-            for o, c in rails:
-                if o == 'h':
-                    ax.plot([0, 1], [c, c], transform=ax.transAxes, color=fam.color, lw=1.0, ls='--', alpha=0.7, zorder=1)
-                else:
-                    ax.plot([c, c], [0, 1], transform=ax.transAxes, color=fam.color, lw=1.0, ls='--', alpha=0.7, zorder=1)
-    return thin_overlaps(fig, ax, placed)
 
 
 SIDES = ('top', 'right', 'bottom', 'left')
@@ -627,7 +562,7 @@ def put_label_inward(ax, p, d, side, text, color):
                    bbox=dict(facecolor='white', edgecolor='none', alpha=0.8, pad=0.2), zorder=6, clip_on=False)
 
 
-def strategy_D_lanes(fig, ax, fams, debug=False, d0_px=9, lane_px=60, gap_px=16, min_len=0.08):
+def place_labels_on_lanes(fig, ax, fams, debug=False, d0_px=9, lane_px=60, gap_px=16, min_len=0.08):
     """Labels on lanes: edges of a rectangle inset from the frame. Each family ranks the four sides by how many
     well-spaced labels fit on that side (minus a penalty if an earlier family already uses it), and every visible
     piece is labelled where it crosses the best-ranked side it reaches. Labels of one family therefore line up along
@@ -667,57 +602,6 @@ def strategy_D_lanes(fig, ax, fams, debug=False, d0_px=9, lane_px=60, gap_px=16,
     return thin_overlaps(fig, ax, placed)
 
 
-def strategy_E_outside(fig, ax, fams, debug=False):
-    """Labels outside the axes where a piece leaves through the top or right spine (the bottom and left spines carry
-    the tick labels). Pieces that never touch top/right are labelled on their lane as in D."""
-    placed_out, fallback = [], []
-    for fi, fam in enumerate(fams):
-        for i, ln in enumerate(fam.lines):
-            done = False
-            for pc in ln["pieces"]:
-                for end in (pc[-1], pc[0]):
-                    side = 'top' if end[1] > 1 - 1e-6 else 'right' if end[0] > 1 - 1e-6 else None
-                    if side is None:
-                        continue
-                    txt = label_text(fam, i)
-                    if side == 'top':
-                        t = ax.annotate(txt, (end[0], 1), xycoords='axes fraction', xytext=(0, 3),
-                                        textcoords='offset points', rotation=90, ha='center', va='bottom',
-                                        color=fam.color, fontsize=FONT, annotation_clip=False)
-                    else:
-                        t = ax.annotate(txt, (1, end[1]), xycoords='axes fraction', xytext=(3, 0),
-                                        textcoords='offset points', ha='left', va='center',
-                                        color=fam.color, fontsize=FONT, annotation_clip=False)
-                    placed_out.append(((0 if i == len(fam.lines) // 2 else 1, fi, i), t))
-                    done = True
-                    break
-                if done:
-                    break
-            if not done:
-                fallback.append((fi, i))
-    removed = thin_overlaps(fig, ax, placed_out, inside=False)
-    # fallback: lane labels for lines that never reach the top/right spines
-    keep = {(fi, i) for fi, i in fallback}
-    sub = []
-    for fi, fam in enumerate(fams):
-        idx = [i for i in range(len(fam.lines)) if (fi, i) in keep]
-        if idx:
-            f2 = Family(fam.name, fam.color, fam.fmt_short, fam.fmt_named, fam.frac,
-                        [fam.lines[i] if i in idx else dict(value=fam.lines[i]["value"], pieces=[]) for i in range(len(fam.lines))])
-            sub.append(f2)
-        else:
-            sub.append(Family(fam.name, fam.color, fam.fmt_short, fam.fmt_named, fam.frac, []))
-    return removed + strategy_D_lanes(fig, ax, sub, debug)
-
-
-STRATEGIES = {
-    "B_robust_frac": strategy_B_frac,
-    "C_rails": strategy_C_rails,
-    "D_lanes": strategy_D_lanes,
-    "E_outside": strategy_E_outside,
-}
-
-
 
 
 
@@ -726,18 +610,9 @@ STRATEGIES = {
 ###########################################
 def run(cfg_path: Path, args):
     import matplotlib.pyplot as plt
-    from thermoplot import thermoplot
 
     tag = cfg_path.stem
     print(f"== {tag}")
-    figs = []
-
-    # A: the current implementation, untouched
-    t0 = time.time()
-    figA = thermoplot(str(cfg_path))
-    figA.savefig(OUT_DIR / f"{tag}__A_current.png", dpi=DPI)
-    print(f"  A_current        {time.time() - t0:5.1f} s")
-    figs.append(figA)
 
     cfg = Config(config_file=str(cfg_path)); cfg.get_thermoplot_settings()
     st = cfg.thermoplot_settings
@@ -751,16 +626,17 @@ def run(cfg_path: Path, args):
     fams = build_robust_families(cfg, AS, box, nice_values=not args.old_values)
     print(f"  robust isolines  {time.time() - t0:5.1f} s  "
           f"({sum(len(ln['pieces']) for f in fams for ln in f.lines)} pieces in {sum(len(f.lines) for f in fams)} lines)")
+    n_key = dict(quality="n_quality_isolines", isobar="n_isobars", isenthalp="n_isenthalps",
+                 isotherm="n_isotherms", isentrope="n_isentropes")
+    print("  lines per family (config value in brackets): "
+          + ", ".join(f"{f.name} {len(f.lines)} ({st[n_key[f.name]]})" for f in fams))
     report_terminations(fams, "robust")
 
-    for name, strat in STRATEGIES.items():
-        fig, ax = new_axes(cfg, AS, box)
-        draw_lines(ax, box, fams)
-        removed = strat(fig, ax, fams, debug=args.debug)
-        fig.text(0.01, 0.99, f"{tag}: {name}", fontsize=10, va='top')
-        fig.savefig(OUT_DIR / f"{tag}__{name}.png", dpi=DPI)
-        print(f"  {name:<16} written ({removed} labels dropped for overlap)")
-        figs.append(fig)
+    fig, ax = new_axes(cfg, AS, box)
+    draw_lines(ax, box, fams)
+    removed = place_labels_on_lanes(fig, ax, fams, debug=args.debug)
+    fig.savefig(OUT_DIR / f"{tag}.png", dpi=DPI)
+    print(f"  figure           written ({removed} labels dropped for overlap)")
 
     if not args.show:
         plt.close('all')
@@ -770,7 +646,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("configs", nargs="*", help="config .ini files (default: the four in examples/config)")
     ap.add_argument("--show", action="store_true", help="open the figures after writing them")
-    ap.add_argument("--debug", action="store_true", help="draw rails/lanes used for label placement")
+    ap.add_argument("--debug", action="store_true", help="draw the lanes used for label placement")
     ap.add_argument("--old-values", action="store_true", help="use the current iso-values instead of round ones")
     args = ap.parse_args()
 

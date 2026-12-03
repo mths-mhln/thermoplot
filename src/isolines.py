@@ -224,6 +224,32 @@ def construct_quality_isolines(config: type[Config], AS: type[CoolPropAbstractSt
 
 
 
+def _extend_to_frame(v: np.ndarray, finite: np.ndarray) -> np.ndarray:
+    """
+    Extends the mask of the isoline points inside the plot range with the first point beyond both ends of the visible part, if the thermodynamic library returned
+    a value there. Matplotlib then clips the line exactly at the frame, instead of the line stopping at the last point inside the plot range. Points outside the
+    plot range in between the two ends are not added.
+
+    Arguments
+    ---------
+    v: np.ndarray
+        Boolean mask of the isoline points inside the plot range.
+    finite: np.ndarray
+        Boolean mask of the isoline points for which the thermodynamic library returned a value.
+
+    Returns
+    -------
+    v: np.ndarray
+        The extended mask.
+    """
+    i = np.flatnonzero(v)
+    if i.size:
+        for j in (max(i[0] - 1, 0), min(i[-1] + 1, len(v) - 1)):
+            v[j] = finite[j]
+    return v
+
+
+
 def construct_critical_isoline(config: type[Config], AS: type[CoolPropAbstractState], n_pts: int) -> np.ndarray:
     """
     Constructs the critical isoline by evaluating the critical isoline at control points of the independent variable. The critical isoline is returned as an array of coordinates.
@@ -271,6 +297,10 @@ def construct_critical_isoline(config: type[Config], AS: type[CoolPropAbstractSt
     # only keep vals inside of plot range
     v = (np.isfinite(dv_vals) & (dv_vals >= dv_lo) & (dv_vals <= dv_hi) &
          (iv_cp >= iv_lo*0.99) & (iv_cp <= iv_hi*1.01))
+
+    # also keep the first point beyond both ends of the visible part, such that the line reaches the frame. Points outside in between
+    # are not kept: near the critical point, the (h, T) flash can return the other (very high pressure) root of the critical isotherm.
+    v = _extend_to_frame(v, np.isfinite(dv_vals))
 
     # combine iv and dv into coordinate pairs and return
     critical_isoline_coords = np.column_stack((iv_cp[v], dv_vals[v]))
@@ -357,6 +387,7 @@ def isobar_lines_ts(config: type[Config], AS: type[CoolPropAbstractState], n_lin
         v = (np.isfinite(s_all) & (s_all >= s_lo) & (s_all <= s_hi) &
              (T_all >= T_lo*0.95) & (T_all <= T_hi*1.05))
         if v.sum() > 3:
+            v = _extend_to_frame(v, np.isfinite(s_all))  # such that the line reaches the frame
             isobar_isoline_coords = np.column_stack((s_all[v], T_all[v]))
             isobar_lines_data_ts.append({"isoline_val": p,"coords": isobar_isoline_coords})
     return isobar_lines_data_ts
@@ -418,6 +449,7 @@ def isenthalp_lines_ts(config: type[Config], AS: type[CoolPropAbstractState], n_
              (s_arr >= s_lo) & (s_arr <= s_hi) &
              (T_arr >= T_lo*0.99) & (T_arr <= T_hi*1.01))
         if v.sum() > 3:
+            v = _extend_to_frame(v, np.isfinite(s_arr) & np.isfinite(T_arr))  # such that the line reaches the frame
             isenthalp_isoline_coords = np.column_stack((s_arr[v], T_arr[v]))
             isenthalp_lines_data_ts.append({"isoline_val": h,"coords": isenthalp_isoline_coords})
 
@@ -502,6 +534,7 @@ def isotherm_lines_ph(config: type[Config], AS: type[CoolPropAbstractState], n_l
              (h_all >= h_lo) & (h_all <= h_hi) &
              (p_all >= p_lo*0.9) & (p_all <= p_hi*1.1))
         if v.sum() > 3:
+            v = _extend_to_frame(v, np.isfinite(h_all))  # such that the line reaches the frame
             isotherm_isoline_coords = np.column_stack((h_all[v], p_all[v]))
             isotherm_lines_data_ph.append({"isoline_val": T,"coords": isotherm_isoline_coords})
     return isotherm_lines_data_ph
@@ -559,6 +592,7 @@ def isentrop_lines_ph(config: type[Config], AS: type[CoolPropAbstractState], n_l
              (h_arr >= h_lo) & (h_arr <= h_hi) &
              (p_arr >= p_lo*0.9) & (p_arr <= p_hi*1.1))
         if v.sum() > 3:
+            v = _extend_to_frame(v, np.isfinite(h_arr))  # such that the line reaches the frame
             isentrop_isoline_coords = np.column_stack((h_arr[v], p_arr[v]))
             isentrop_lines_data_ph.append({"isoline_val": sv,"coords": isentrop_isoline_coords})
     return isentrop_lines_data_ph
