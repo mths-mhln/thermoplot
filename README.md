@@ -13,16 +13,24 @@ Thermoplot is a Python package that automatically produces T-s and p-h diagram f
 
 ## How to run
 
-Clone the repository, create a virtual environment with [uv](https://docs.astral.sh/uv/) and install thermoplot in editable mode:
+Thermoplot is set up with [uv](https://docs.astral.sh/uv/), which is installed once per system with `pip install uv`, or with the standalone installer from the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/). Clone the repository and create the virtual environment `.venv`, with the dependency versions recorded in `uv.lock` and thermoplot in editable mode:
 
 ```bash
 git clone https://github.com/mths-mhln/thermoplot.git
 cd thermoplot
-uv venv
-.venv\Scripts\activate
-uv pip install -e .
+uv sync
+```
+
+Activate the virtual environment once per terminal session, after which scripts are run with `python` as usual:
+
+```bash
+.venv\Scripts\activate          # Windows (PowerShell or cmd)
+source .venv/Scripts/activate   # Windows (Git Bash)
+source .venv/bin/activate       # macOS and Linux
 python main.py
 ```
+
+If PowerShell refuses to run the activation script, allow local scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 `main.py` plots the T-s diagram of CO2 specified in `config/CO2.ini`. `examples/main.py` plots T-s and p-h diagrams of CO2 and R1234ze(E) (config files in `examples/config/`), with overwritten settings and with a line drawn on top, and is run from the `examples` folder.
 
