@@ -62,4 +62,4 @@ The config file is an `.ini` file with a single section `[THERMOPLOT SETTINGS]`,
 
 ## Future improvements
 
-`future_improvements/isoline_label_placement/` contains an improved placement of the isoline labels, with more robust isolines and round iso-values. It is not yet part of the package; see the README in that folder.
+`future_improvements/isoline_label_placement/` contains an improved placement of the isoline labels, with more robust isolines and round iso-values. It is not yet part of the package, see the README in that folder.
