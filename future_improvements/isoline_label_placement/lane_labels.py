@@ -38,10 +38,10 @@ from matplotlib import ticker
 ROOT = Path(__file__).resolve().parents[2]       # repository root
 sys.path.insert(0, str(ROOT / "src"))
 
-from config import Config                                                   # noqa: E402
-from coolprop_interface import CoolPropAbstractState                        # noqa: E402
-from isolines import construct_saturation_dome, construct_critical_isoline  # noqa: E402
-from utils import extract_critical_point                                    # noqa: E402
+from thermoplot.config import Config                                                   # noqa: E402
+from thermoplot.coolprop_interface import CoolPropAbstractState                        # noqa: E402
+from thermoplot.isolines import construct_saturation_dome, construct_critical_isoline  # noqa: E402
+from thermoplot.utils import extract_critical_point                                    # noqa: E402
 
 OUT_DIR = Path(__file__).resolve().parent / "output"
 EXAMPLE_CONFIGS = ["CO2_TS", "CO2_PH", "R1234ze(E)_TS", "R1234ze(E)_PH"]

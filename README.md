@@ -24,12 +24,21 @@ uv pip install -e .
 python main.py
 ```
 
-`main.py` plots the T-s diagram of CO2 specified in `config/CO2.ini`. `examples/main.py` plots T-s and p-h diagrams of CO2 and R1234ze(E) (config files in `examples/config/`), with overwritten settings and with a line drawn on top, and is run from the `examples` folder. To use Thermoplot in your own script, add the `src` folder to the Python path and pass a config file to `thermoplot`, which returns a matplotlib figure:
+`main.py` plots the T-s diagram of CO2 specified in `config/CO2.ini`. `examples/main.py` plots T-s and p-h diagrams of CO2 and R1234ze(E) (config files in `examples/config/`), with overwritten settings and with a line drawn on top, and is run from the `examples` folder.
+
+## Using thermoplot in another project
+
+Thermoplot is a regular Python package, hence it does not have to be copied into another project. Install it in the virtual environment of that project instead:
+
+```bash
+uv add "thermoplot @ git+https://github.com/mths-mhln/thermoplot"   # pinned to the current commit in uv.lock
+uv add --editable path/to/thermoplot                                # local clone, while developing both projects
+pip install git+https://github.com/mths-mhln/thermoplot             # without uv
+```
+
+With `uv`, the installed version is pinned in `uv.lock`, and `uv lock --upgrade-package thermoplot` updates it to the latest commit. The package exports `thermoplot`, `thermoplot_cached`, `configure_matplotlib` and `Config`. Pass a config file to `thermoplot`, which returns a matplotlib figure:
 
 ```python
-import sys
-sys.path.append("path/to/thermoplot/src")
-
 import matplotlib.pyplot as plt
 from thermoplot import thermoplot
 

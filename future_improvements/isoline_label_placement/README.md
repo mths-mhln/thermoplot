@@ -4,7 +4,7 @@
 
 ## What it is about
 
-In the current package (`src/labelling.py`), each isoline is labelled at a fixed fraction of its number of points (the `frac` arguments in `thermoplot.py`). Where a label ends up therefore depends on how the line is sampled and on how much of it lies outside the plot window, and labels are not checked for overlap. The iso-values are evenly spaced between two bounds (`np.linspace`, `np.geomspace`), so the labels show values such as 1305 or 387. Finally, the isolines are sampled at fixed points and masked to the plot window, so a line that leaves and re-enters the window is joined by a straight chord across the gap.
+In the current package (`src/thermoplot/labelling.py`), each isoline is labelled at a fixed fraction of its number of points (the `frac` arguments in `thermoplot.py`). Where a label ends up therefore depends on how the line is sampled and on how much of it lies outside the plot window, and labels are not checked for overlap. The iso-values are evenly spaced between two bounds (`np.linspace`, `np.geomspace`), so the labels show values such as 1305 or 387. Finally, the isolines are sampled at fixed points and masked to the plot window, so a line that leaves and re-enters the window is joined by a straight chord across the gap.
 
 The code in this folder labels the isolines on *lanes*: lines parallel to the sides of the frame, a few pixels inside it. Each isoline is labelled where it crosses a lane, so the labels of one family line up along the frame, much like tick labels. The middle line of each family carries the full label with symbol and unit, e.g. `p = 3000 kPa`. Each family chooses the side(s) of the frame that most of its lines run into, and a family that uses a side already taken by an earlier family gets a lane further inside. Labels that would overlap are dropped.
 
@@ -19,7 +19,7 @@ The code in this folder labels the isolines on *lanes*: lines parallel to the si
 | `lane_labels.py` | stand-alone reference implementation: builds the isolines, places the labels and writes one figure per config file |
 | `output/` | figures of the four example configs in `examples/config/` |
 
-`lane_labels.py` imports the saturation dome, critical point and critical isoline from `src/`, but does not change anything there. Spinodals are not drawn, since this change does not affect them.
+`lane_labels.py` imports the saturation dome, critical point and critical isoline from `src/thermoplot/`, but does not change anything there. Spinodals are not drawn, since this change does not affect them.
 
 ## Running it
 
@@ -48,12 +48,12 @@ Everything below is in `lane_labels.py`; the names in brackets are its functions
 
 ## How to implement it in thermoplot
 
-`lane_labels.py` follows thermoplot's structure, so it can be moved into `src/` function by function. In total this is roughly 300 to 350 lines of code (label placement about 95, isoline construction and clipping about 210, round values about 20), plus changes to a few tens of lines in `thermoplot.py`.
+`lane_labels.py` follows thermoplot's structure, so it can be moved into `src/thermoplot/` function by function. In total this is roughly 300 to 350 lines of code (label placement about 95, isoline construction and clipping about 210, round values about 20), plus changes to a few tens of lines in `thermoplot.py`.
 
-1. **Geometry.** Create `src/geometry.py` with `Box`, `trace`, `_liang_barsky`, `clip_to_box` and `arclen`, unchanged. Add a small helper that builds the `Box` from the config: `Box(S_range, T_range, ylog=False)` for T-s and `Box(H_range, P_range, ylog=True)` for p-h.
-2. **Iso-values.** Add `_closest`, `LIN_MANTISSAS`, `LOG_MANTISSAS`, `nice_linear`, `nice_log`, `nice_quality` and `range_over_box` to `src/isolines.py`. Optionally, add a setting such as `round_isoline_values` (default `True`) to `config.py` and to the input table of the main README, to switch between round and current values, as `--old-values` does here.
+1. **Geometry.** Create `src/thermoplot/geometry.py` with `Box`, `trace`, `_liang_barsky`, `clip_to_box` and `arclen`, unchanged. Add a small helper that builds the `Box` from the config: `Box(S_range, T_range, ylog=False)` for T-s and `Box(H_range, P_range, ylog=True)` for p-h.
+2. **Iso-values.** Add `_closest`, `LIN_MANTISSAS`, `LOG_MANTISSAS`, `nice_linear`, `nice_log`, `nice_quality` and `range_over_box` to `src/thermoplot/isolines.py`. Optionally, add a setting such as `round_isoline_values` (default `True`) to `config.py` and to the input table of the main README, to switch between round and current values, as `--old-values` does here.
 3. **Isolines.** Replace the bodies of `construct_quality_isolines`, `isobar_lines_ts`, `isenthalp_lines_ts`, `isotherm_lines_ph` and `isentrop_lines_ph` with the matching blocks of `build_robust_families`. To keep their return format (a list of `{"isoline_val": ..., "coords": ...}`), convert each visible piece back to data coordinates with `Box.from_uv`, and stack the pieces with a row of `NaN` in between. `ax.plot` draws such coordinates as separate pieces, and the labelling splits them again at the `NaN` rows. `isenthalp_lines_ts` needs the highest isobar value as an extra argument, since the isenthalps end on it. `n_pts` is then no longer used for the isolines, as their points are placed adaptively; it is still used for the saturation dome, the spinodals and the critical isoline.
-4. **Labelling.** In `src/labelling.py`, replace `compute_label_coord_and_angle` and `draw_isolines_labeled` with `Family`, `label_text`, `ax_px`, `rotation_deg`, `_rail_hits`, `SIDES`, `INWARD`, `_side_rail`, `_side_hits`, `_spaced_count`, `put_label_inward`, `thin_overlaps` and `place_labels_on_lanes`. Before placing labels, split the `coords` of each isoline at the `NaN` rows and convert the pieces to axes coordinates with `Box.to_uv`: these are the pieces that `place_labels_on_lanes` expects in `Family.lines[i]["pieces"]`, with the `isoline_val` in `Family.lines[i]["value"]`.
+4. **Labelling.** In `src/thermoplot/labelling.py`, replace `compute_label_coord_and_angle` and `draw_isolines_labeled` with `Family`, `label_text`, `ax_px`, `rotation_deg`, `_rail_hits`, `SIDES`, `INWARD`, `_side_rail`, `_side_hits`, `_spaced_count`, `put_label_inward`, `thin_overlaps` and `place_labels_on_lanes`. Before placing labels, split the `coords` of each isoline at the `NaN` rows and convert the pieces to axes coordinates with `Box.to_uv`: these are the pieces that `place_labels_on_lanes` expects in `Family.lines[i]["pieces"]`, with the `isoline_val` in `Family.lines[i]["value"]`.
 5. **`thermoplot.py`.**
    - Move the block that sets the axis labels and calls `fig.tight_layout()`, now at the end of `thermoplot`, to before the isolines are drawn.
    - Construct and draw all isoline families first, then place the labels with one call for all families, since lane depths and overlap priorities are decided across families. Use the order quality, isobars, isenthalps (T-s) and quality, isentropes, isotherms (p-h): the first family gets the lanes closest to the frame. Note that `thermoplot` currently draws the isotherms before the isentropes.
@@ -67,4 +67,4 @@ Everything below is in `lane_labels.py`; the names in brackets are its functions
 - **`examples/main.py`**, which overwrites settings and draws a cycle on top of the diagram.
 - **Resized figures.** The label angles and lanes are computed for the figure size at creation, so they are off if a figure is resized after `thermoplot` returns it. This is also the case for the current labels.
 - **Speed.** Building the robust isolines took about 0.5 to 3 s per example diagram, comparable to the current code. Overlap removal draws the figure once, which is slower with `latex_formatting = True`.
-- **`thermoplot_cached`.** Its cache key covers all `.py` files in `src/`, so new modules such as `geometry.py` invalidate stored figures without further changes.
+- **`thermoplot_cached`.** Its cache key covers all `.py` files in `src/thermoplot/`, so new modules such as `geometry.py` invalidate stored figures without further changes.
