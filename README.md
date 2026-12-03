@@ -38,7 +38,7 @@ ax = fig.get_axes()[0]  # plot processes of interest on this axis, in SI units
 plt.show()
 ```
 
-Settings can be overwritten without adapting the config file, e.g. `thermoplot("config/CO2.ini", {"T_range": [250, 320]})`. `thermoplot_cached` takes the same arguments and stores the figure on disk, such that a repeated call with the same config file and settings returns it without recomputing the isolines. Any change to the config file or to the thermoplot source code invalidates the stored figure.
+Settings can be overwritten without adapting the config file, e.g. `thermoplot("config/CO2.ini", {"T_range": [250, 320]})`. `thermoplot_cached` takes the same arguments and stores the figure on disk (in the folder `thermoplot_cache` in the temporary directory of the system), such that a repeated call with the same config file and settings returns it without recomputing the isolines. Any change to the config file or to the thermoplot source code invalidates the stored figure.
 
 ## Input overview
 
@@ -53,7 +53,7 @@ The config file is an `.ini` file with a single section `[THERMOPLOT SETTINGS]`,
 | `show_isolines` | `True` or `False` | show the isolines |
 | `show_critical_point` | `True` or `False` | not yet used, the critical point is always shown |
 | `show_critical_isoline` | `True` or `False` | not yet used, the critical isoline is always shown |
-| `show_spinodal` | `True` or `False` | show the liquid and vapour spinodals (dashed), and shade the metastable zones: superheated liquid (light blue) and supersaturated vapour (light red) |
+| `show_spinodal` | `True` or `False` | show the liquid and vapour spinodals (dashed), and shade the metastable zones: superheated liquid (light blue) and supersaturated vapour (light red). These are labelled, so a legend can be added with `ax.legend()` |
 | `n_pts` | integer, e.g. `400` | number of points per isoline |
 | `n_quality_isolines` | integer, default `10` | number of vapour quality isolines, optional |
 | `n_isobars`, `n_isenthalps` | integer, default `12` and `18` | number of isobars and isenthalps, optional and for `TS` only |
