@@ -7,44 +7,50 @@ Thermoplot is a Python package that automatically produces T-s and p-h diagram f
 ## Dependencies
 
 - Python 3.12 or newer
-- CoolProp, matplotlib and numpy. The exact versions are recorded in `uv.lock`.
+- CoolProp, matplotlib and numpy, installed in their latest versions. The exact versions with which thermoplot was last tested are recorded in `uv.lock`.
 - NIST REFPROP. All thermodynamic properties are extracted from REFPROP through CoolProp, hence a REFPROP licence and installation are necessary.
 - A LaTeX installation, only if `latex_formatting = True`.
 
 ## How to run
 
-Thermoplot is set up with [uv](https://docs.astral.sh/uv/), which is installed once per system with `pip install uv`, or with the standalone installer from the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/). Clone the repository and create the virtual environment `.venv`, with the dependency versions recorded in `uv.lock` and thermoplot in editable mode:
+Thermoplot is installed with [uv](https://docs.astral.sh/uv/) as standard, which is installed once per system with `pip install uv`, or with the standalone installer from the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/). Installing with pip works as well, with the pip commands in the comments below. Clone the repository and create the virtual environment `.venv`:
 
 ```bash
 git clone https://github.com/mths-mhln/thermoplot.git
 cd thermoplot
-uv sync
+uv venv                         # pip: python -m venv .venv
 ```
 
-Activate the virtual environment once per terminal session, after which scripts are run with `python` as usual:
+Activate the virtual environment, once per terminal session:
 
 ```bash
 .venv\Scripts\activate          # Windows (PowerShell or cmd)
 source .venv/Scripts/activate   # Windows (Git Bash)
 source .venv/bin/activate       # macOS and Linux
+```
+
+If PowerShell refuses to run the activation script, allow local scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. Install thermoplot in editable mode, together with the latest versions of its dependencies, after which scripts are run with `python` as usual:
+
+```bash
+uv pip install -e .             # pip: pip install -e .
 python main.py
 ```
 
-If PowerShell refuses to run the activation script, allow local scripts once with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+If a newer version of a dependency causes problems: the exact versions with which thermoplot was last tested are recorded in `uv.lock`, and `uv sync` installs those.
 
 `main.py` plots the T-s diagram of CO2 specified in `config/CO2.ini`. `examples/main.py` plots T-s and p-h diagrams of CO2 and R1234ze(E) (config files in `examples/config/`), with overwritten settings and with a line drawn on top, and is run from the `examples` folder.
 
 ## Using thermoplot in another project
 
-Thermoplot is a regular Python package, hence it does not have to be copied into another project. Install it in the virtual environment of that project instead:
+Thermoplot is a regular Python package, hence it does not have to be copied into another project. Add it to the dependencies in the `pyproject.toml` of that project instead, as a reference to the repository:
 
-```bash
-uv add "thermoplot @ git+https://github.com/mths-mhln/thermoplot"   # pinned to the current commit in uv.lock
-uv add --editable path/to/thermoplot                                # local clone, while developing both projects
-pip install git+https://github.com/mths-mhln/thermoplot             # without uv
+```toml
+dependencies = [
+    "thermoplot @ git+https://github.com/mths-mhln/thermoplot",
+]
 ```
 
-With `uv`, the installed version is pinned in `uv.lock`, and `uv lock --upgrade-package thermoplot` updates it to the latest commit. The package exports `thermoplot`, `thermoplot_cached`, `configure_matplotlib` and `Config`. Pass a config file to `thermoplot`, which returns a matplotlib figure:
+`uv add --raw "thermoplot @ git+https://github.com/mths-mhln/thermoplot"` writes this line; without `--raw`, uv stores the repository under `[tool.uv.sources]`, which pip ignores. Installing that project with `uv pip install -e .` or `pip install -e .` then installs the latest thermoplot commit, for which git must be installed. While developing both projects, `uv pip install -e path/to/thermoplot` (pip: `pip install -e path/to/thermoplot`) replaces it by the local clone. The package exports `thermoplot`, `thermoplot_cached`, `configure_matplotlib` and `Config`. Pass a config file to `thermoplot`, which returns a matplotlib figure:
 
 ```python
 import matplotlib.pyplot as plt
