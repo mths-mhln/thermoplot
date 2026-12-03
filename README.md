@@ -42,7 +42,7 @@ Settings can be overwritten without adapting the config file, e.g. `thermoplot("
 
 ## Input overview
 
-The config file is an `.ini` file with a single section `[THERMOPLOT SETTINGS]`, see `config/CO2.ini`. All settings below must be specified.
+The config file is an `.ini` file with a single section `[THERMOPLOT SETTINGS]`, see `config/CO2.ini`. All settings below must be specified, except the numbers of isolines, which are optional.
 
 | Setting | Values | Description |
 | --- | --- | --- |
@@ -55,4 +55,7 @@ The config file is an `.ini` file with a single section `[THERMOPLOT SETTINGS]`,
 | `show_critical_isoline` | `True` or `False` | not yet used, the critical isoline is always shown |
 | `show_spinodal` | `True` or `False` | show the liquid and vapour spinodals (dashed), and shade the metastable zones: superheated liquid (light blue) and supersaturated vapour (light red) |
 | `n_pts` | integer, e.g. `400` | number of points per isoline |
+| `n_quality_isolines` | integer, default `10` | number of vapour quality isolines, optional |
+| `n_isobars`, `n_isenthalps` | integer, default `12` and `18` | number of isobars and isenthalps, optional and for `TS` only |
+| `n_isotherms`, `n_isentropes` | integer, default `18` and `12` | number of isotherms and isentropes, optional and for `PH` only |
 | `latex_formatting` | `True` or `False` | apply LaTeX formatting to the figure, which makes plot interaction slower |

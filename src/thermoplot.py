@@ -158,8 +158,7 @@ def thermoplot(thermoplot_config_file_path: str, thermoplot_overwrite_settings: 
     # Construct and plot isolines if user specified to do so.
     if config.thermoplot_settings["show_isolines"]:
         # construct and plot quality isolines. 
-        n_iq_lines = 10
-        quality_isolines_data = construct_quality_isolines(config, AS, n_iq_lines)
+        quality_isolines_data = construct_quality_isolines(config, AS, config.thermoplot_settings["n_quality_isolines"])
         draw_isolines_labeled(ax, quality_isolines_data, 
             color=quality_isoline_color, frac=0.15, 
             lbl_fmt_short = lambda v: rf"${v:.2f}$", 
@@ -170,13 +169,13 @@ def thermoplot(thermoplot_config_file_path: str, thermoplot_overwrite_settings: 
         # TS diagram: (2) isobars        (3) isenthalps
         # PH diagram: (2) isentropes     (3) isotherms
         if config.diagram_type == "TS":
-            isobar_lines_ts_data = isobar_lines_ts(config, AS)
+            isobar_lines_ts_data = isobar_lines_ts(config, AS, config.thermoplot_settings["n_isobars"])
             draw_isolines_labeled(ax, isobar_lines_ts_data,  
                 color=isoline_2_color, frac=0.83,
                 lbl_fmt_short=lambda v: rf"${v/1e3:.0f}$",
                 lbl_fmt_named=lambda v: rf"$p={v/1e3:.0f}\,\mathrm{{kPa}}$",
                 yscale='linear')
-            isenthalp_lines_ts_data = isenthalp_lines_ts(config, AS)
+            isenthalp_lines_ts_data = isenthalp_lines_ts(config, AS, config.thermoplot_settings["n_isenthalps"])
             draw_isolines_labeled(ax, isenthalp_lines_ts_data,  
                 color=isoline_3_color, frac=0.1,
                 lbl_fmt_short=lambda v: rf"${v/1e3:.0f}$",
@@ -184,13 +183,13 @@ def thermoplot(thermoplot_config_file_path: str, thermoplot_overwrite_settings: 
                 yscale='linear')
             
         elif config.diagram_type == "PH":
-            isotherm_lines_ph_data = isotherm_lines_ph(config, AS)
+            isotherm_lines_ph_data = isotherm_lines_ph(config, AS, config.thermoplot_settings["n_isotherms"])
             draw_isolines_labeled(ax, isotherm_lines_ph_data,  
                 color=isoline_3_color, frac=0.90,
                 lbl_fmt_short=lambda v: rf"${v:.0f}$",
                 lbl_fmt_named=lambda v: rf"$T={v:.0f}\,\mathrm{{K}}$",
                 yscale='log')
-            isentrop_lines_ph_data = isentrop_lines_ph(config, AS)
+            isentrop_lines_ph_data = isentrop_lines_ph(config, AS, config.thermoplot_settings["n_isentropes"])
             draw_isolines_labeled(ax, isentrop_lines_ph_data,
                 color=isoline_2_color, frac=0.83,
                 lbl_fmt_short=lambda v: rf"${v:.0f}$",

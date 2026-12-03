@@ -284,7 +284,7 @@ def construct_critical_isoline(config: type[Config], AS: type[CoolPropAbstractSt
 ###########################################
 # Isoline generation - TS
 ###########################################
-def isobar_lines_ts(config: type[Config], AS: type[CoolPropAbstractState], n_lines=12):
+def isobar_lines_ts(config: type[Config], AS: type[CoolPropAbstractState], n_lines: int):
     """
     Construction of isobars in TS diagram starts at the lowest possible isobar for which the pressure is still larger than the triple point pressure, and extends to 3 times the critical pressure. 
     This decision is arbitrary, but provides a good coverage of the fluid-vapour region of the phase diagram.
@@ -362,7 +362,7 @@ def isobar_lines_ts(config: type[Config], AS: type[CoolPropAbstractState], n_lin
     return isobar_lines_data_ts
 
 
-def isenthalp_lines_ts(config: type[Config], AS: type[CoolPropAbstractState], n_lines=18):
+def isenthalp_lines_ts(config: type[Config], AS: type[CoolPropAbstractState], n_lines: int):
     """
     Construction of isenthalps in TS diagram is more complicated. First a grid is constructed entropy and temperature pairs. The enthalpy is evaluated at each of these pairs, and the 
     thermpdyanmic calls that yield a value (that are not outside of the thdy library's scope) are recorded. Based on the min and max value that is extractable within the plot range, 
@@ -430,7 +430,7 @@ def isenthalp_lines_ts(config: type[Config], AS: type[CoolPropAbstractState], n_
 ###########################################
 # Isoline generation - PH
 ###########################################
-def isotherm_lines_ph(config: type[Config], AS: type[CoolPropAbstractState], n_lines=18):
+def isotherm_lines_ph(config: type[Config], AS: type[CoolPropAbstractState], n_lines: int):
     """
     Construction of isotherms in PH diagram is similar to the construction of isobars in TS diagram. Starts at the lowest possible isotherm for which the temperature is still larger 
     than the triple point temperature, and extends to 1.5 times the critical temperature. This decision is arbitrary, but provides a good coverage of the fluid-vapour region of the phase diagram.
@@ -507,7 +507,7 @@ def isotherm_lines_ph(config: type[Config], AS: type[CoolPropAbstractState], n_l
     return isotherm_lines_data_ph
 
 
-def isentrop_lines_ph(config: type[Config], AS: type[CoolPropAbstractState], n_lines=12):
+def isentrop_lines_ph(config: type[Config], AS: type[CoolPropAbstractState], n_lines: int):
     """
     Construction of isentropes in PH diagram is similar to the construction of isenthalps in TS diagram. First a grid is constructed of enthalpy and pressure pairs. The entropy is 
     evaluated at each of these pairs, and the thermpdyanmic calls that yield a value (that are not outside of the thdy library's scope) are recorded. Based on the min and max value
