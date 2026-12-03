@@ -25,9 +25,13 @@ class CoolPropAbstractState():
         "T|gas". The equation of state is then evaluated directly at the inputs, without a phase-equilibrium flash,
         which is necessary for metastable states inside the saturation dome.
     """
-    # Lookup Tables. Replace old computational routines by a simple lookup, 
-    # which allowed for less computations. 
+    # Lookup Tables. Replace old computational routines by a simple lookup,
+    # which allowed for less computations.
     _MASS_PROPS = frozenset({"D", "U", "H", "S"})
+
+    # Fluid constants: properties that do not depend on the thermodynamic state, hence need no x and y input
+    # and are not evaluated per point. Their values are returned by _constant_value.
+    _CONSTANT_PROPS = frozenset({"Tcrit", "Pcrit", "Dcrit", "Tmax", "M", "Ttriple"})
 
     # Translation from CoolProp PropsSI method syntax to syntax 
     # accepted by CoolProp Abstractstate. See
@@ -218,12 +222,45 @@ class CoolPropAbstractState():
                 val = 1.0
         return float(val)
 
+    def _extract_multiple(self, AS: AbstractState, x_str_AS: str, x: float, y_str_AS: str, y: float, prop_AS_tuple: tuple[str], input_spec: CP.PQ_INPUTS, verbose: bool = False):
+        """
+        Same as _extract, but for a tuple of properties at the same (x, y) point. The AbstractState is updated only once, 
+        after which all requested properties are read off that single update. 
+
+        Returns
+        -------
+        output: tuple[float] | float
+            One value per property in prop_AS_tuple, in the same order. nan for points that are not valid for the AbstractState.
+            A single float if only one property is requested, as np.vectorize then expects a single output.
+        """
+        failed = CoolPropAbstractState._update_one(AS, x, y, input_spec, verbose)
+        if failed:
+            # the critical point recovery is property specific, hence fall back on _extract for every property.
+            vals = [self._extract(AS, x_str_AS, x, y_str_AS, y, prop_AS, input_spec, verbose) for prop_AS in prop_AS_tuple]
+        else:
+            vals = []
+            for prop_AS in prop_AS_tuple:
+                if prop_AS == "drhomassdPcT":
+                    val = AS.first_partial_deriv(CP.iP, CP.iDmass, CP.iT)
+                elif prop_AS == "dPdDmass_constUmass":
+                    val = AS.first_partial_deriv(CP.iP, CP.iDmass, CP.iUmass)
+                elif prop_AS == "dPdUmass_constDmass":
+                    val = AS.first_partial_deriv(CP.iP, CP.iUmass, CP.iDmass)
+                else:
+                    val = getattr(AS, prop_AS)()
+                if prop_AS == "Q":
+                    if val < 0.0:
+                        val = 0.0
+                    elif val > 1.0:
+                        val = 1.0
+                vals.append(float(val))
+        return tuple(vals) if len(vals) > 1 else vals[0]
+
     def _update_one(AS: AbstractState, x: float, y: float, 
                     input_spec: CP.PQ_INPUTS, verbose: bool = False) -> bool:
         """
         Attempt a single update. Returns True if the update failed
         (caller should return nan or try critical recovery).
-        Uses a tiny last-state cache to skip identical consecutive points.
         """
         try:
             AS.update(input_spec, x, y)
@@ -309,42 +346,58 @@ class CoolPropAbstractState():
         bool
             True if the specified input pair is close to the critical point, False otherwise.
         """
+        # The vapour quality cannot identify the critical point: every quality line ends in it, and the backend reports
+        # no physical quality there (REFPROP returns 998). A quality input is therefore never considered critical, such
+        # that _try_critical_recovery pins the other input (e.g. P or T) to its critical value and keeps the quality.
+        if prop_str_AS == "Q":
+            return False
+
         Tcrit, Dcrit, _ = self.critical_point_vals
         try:
             AS.update(CP.DmassT_INPUTS, Dcrit, Tcrit)
             S = AS.smass()
             AS.update(CP.SmassT_INPUTS, S, Tcrit)
 
-            if prop_str_AS == "Q":
-                Q_crit = AS.Q()
-                if Q_crit < 0.0:
-                    Q_crit = 0.0
-                elif Q_crit > 1.0:
-                    Q_crit = 1.0
-            else:
-                # Map the AS-style name to the key used by _extract / _getters
-                translator = {
-                    "Umass": "umass",
-                    "Dmass": "rhomass",
-                    "Hmass": "hmass",
-                    "A": "speed_sound",
-                    "T": "T",
-                    "P": "p",
-                    "Smass": "smass",
-                    "Cpmass": "cpmass",
-                    "Cvmass": "cvmass",
-                    "d(P)/d(D)|T": "drhomassdPcT",
-                    "d(P)/d(D)|U": "dPdDmass_constUmass",
-                    "d(P)/d(U)|D": "dPdUmass_constDmass",
-                    "Phase": "phase",
-                    "V": "viscosity",
-                }
-                key = translator.get(prop_str_AS, prop_str_AS)
-                prop_crit = getattr(AS, key)()
+            # Map the AS-style name to the key used by _extract / _getters
+            translator = {
+                "Umass": "umass",
+                "Dmass": "rhomass",
+                "Hmass": "hmass",
+                "A": "speed_sound",
+                "T": "T",
+                "P": "p",
+                "Smass": "smass",
+                "Cpmass": "cpmass",
+                "Cvmass": "cvmass",
+                "d(P)/d(D)|T": "drhomassdPcT",
+                "d(P)/d(D)|U": "dPdDmass_constUmass",
+                "d(P)/d(U)|D": "dPdUmass_constDmass",
+                "Phase": "phase",
+                "V": "viscosity",
+            }
+            key = translator.get(prop_str_AS, prop_str_AS)
+            prop_crit = getattr(AS, key)()
 
             return bool(np.isclose(prop_val, prop_crit, rtol=1e-5, atol=1e-5))
         except Exception:
             return False
+
+    def _constant_value(self, AS: AbstractState, prop_AS: str) -> float:
+        """
+        Returns the value of a fluid constant (see _CONSTANT_PROPS), which does not depend on the thermodynamic state.
+        """
+        if prop_AS == "Tcrit":
+            return self.critical_point_vals[0]
+        if prop_AS == "Dcrit":
+            return self.critical_point_vals[1]
+        if prop_AS == "Pcrit":
+            return self.critical_point_vals[2]
+        if prop_AS == "Tmax":
+            return AS.Tmax()
+        if prop_AS == "M":
+            return AS.molar_mass()
+        if prop_AS == "Ttriple":
+            return AS.Ttriple()
 
     def PropsSI(self, prop: str | tuple[str], x_str: str = None, x: float | np.ndarray = None, y_str: str = None, y: float | np.ndarray = None, verbose: bool = False) -> float | np.ndarray:
         """
@@ -358,6 +411,7 @@ class CoolPropAbstractState():
             May also be a tuple of such strings, e.g. ("T", "P", "Dmass"), to request several properties at the
             same (x, y) point. When a tuple is given, the AbstractState is updated only ONCE per point and every
             requested property is read off that single update, instead of updating once per property.
+            Fluid constants (e.g. "Tcrit") may be part of the tuple, and are returned as a single float.
         x_str: str
             String corresponding to one of the input variables, e.g. "T" for temperature or "P" for pressure.
             A phase may be imposed by appending it to the key, e.g. "T|liquid" or "T|gas" (CoolProp phase names).
@@ -420,49 +474,33 @@ class CoolPropAbstractState():
             # ... convert all inputs to AbstractState syntax. 
             prop_mass_tuple = tuple(self._apply_mass_syntax(p) for p in prop)
             prop_AS_tuple = tuple(self._apply_abstractstate_method_syntax(p) for p in prop_mass_tuple)
-            
-            vals = []
-            for prop_AS in prop_AS_tuple:
-                if prop_AS in ("Tcrit", "Pcrit", "Dcrit", "Tmax", "M", "Ttriple"):
-                    if prop_AS == "Tcrit":
-                        return self.critical_point_vals[0]
-                    if prop_AS == "Dcrit":
-                        return self.critical_point_vals[1]
-                    if prop_AS == "Pcrit":
-                        return self.critical_point_vals[2]
-                    if prop_AS == "Tmax":
-                        return AS.Tmax()
-                    if prop_AS == "M":
-                        return AS.molar_mass()
-                    if prop_AS == "Ttriple":
-                        return AS.Ttriple()
 
-                # define a an np.vectorize object capable of looping over the x, y input.  
+            # Fluid constants (e.g. "Tcrit") do not depend on the state, hence only the other properties are extracted
+            # per (x, y) point. The constants are filled in afterwards, at their position in the requested tuple.
+            state_props = tuple(p for p in prop_AS_tuple if p not in self._CONSTANT_PROPS)
+            state_vals = iter(())
+            if state_props:
+                # define a an np.vectorize object capable of looping over the x, y input, which updates the
+                # AbstractState only once per point and returns one output per requested property.
                 extractor = np.vectorize(
-                    self._extract,
-                    otypes=[float],
-                    excluded={0, 1, 3, 5, 6, 7, 8},  # everything except x (2) and y (3)
+                    self._extract_multiple,
+                    otypes=[float] * len(state_props),
+                    excluded={0, 1, 3, 5, 6, 7},  # everything except x (2) and y (4)
                 )
-                vals.append(extractor(AS, x_str_AS, x, y_str_AS, y, prop_AS, input_spec, verbose))
-            return tuple(vals)
+                vals = extractor(AS, x_str_AS, x, y_str_AS, y, state_props, input_spec, verbose)
+                # np.vectorize returns a tuple for several outputs, but a single array for one output.
+                state_vals = iter(vals if len(state_props) > 1 else (vals,))
 
-        else: 
+            # combine in the requested order: the constant itself, or the next extracted state property.
+            return tuple(self._constant_value(AS, p) if p in self._CONSTANT_PROPS else next(state_vals)
+                         for p in prop_AS_tuple)
+
+        else:
             prop_mass = self._apply_mass_syntax(prop)
             prop_AS = self._apply_abstractstate_method_syntax(prop_mass)
 
-            if prop_AS in ("Tcrit", "Pcrit", "Dcrit", "Tmax", "M", "Ttriple"):
-                if prop_AS == "Tcrit":
-                    return self.critical_point_vals[0]
-                if prop_AS == "Dcrit":
-                    return self.critical_point_vals[1]
-                if prop_AS == "Pcrit":
-                    return self.critical_point_vals[2]
-                if prop_AS == "Tmax":
-                    return AS.Tmax()
-                if prop_AS == "M":
-                    return AS.molar_mass()
-                if prop_AS == "Ttriple":
-                    return AS.Ttriple()
+            if prop_AS in self._CONSTANT_PROPS:
+                return self._constant_value(AS, prop_AS)
             # define a an np.vectorize object capable of looping over the x, y input.
             extractor = np.vectorize(
                 self._extract,
